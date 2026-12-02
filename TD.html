@@ -1,6 +1,7 @@
 <!-- =====================
 TD.html - Tournament Director (Integrated)
-Tournament Director v4.0.16 - MCP Tail Copy
+Tournament Director v4.0.17 - Custom localhost
+- Adds Copy CX localhost, which appends the MCP tail to a configurable URL
 - Adds a Links-tab button that copies only the scoreboard query string, starting with ?
 - Never recommends either player in the assigned match as that match's referee
 - Rechecks cached and previous-match referee suggestions as players advance
@@ -1745,6 +1746,7 @@ body.bracketFullscreenOpen{
       <button onclick="generateMatchLink()">Generate Match Link</button>
       <button id="copyLocalAHMSBtn" style="display:none;" class="secondary">Copy AHMS File</button>
       <button id="copyLocalhostAHMSBtn" style="display:none;" class="secondary">Copy AHMS Localhost</button>
+      <button id="copyCustomLocalhostBtn" type="button" style="display:none;" class="secondary">Copy CX localhost</button>
     </div>
 
     <a id="matchSheetLink" href="#" target="_blank" style="display:none; margin-top: 10px; color: #0f0; text-decoration: underline;">Generate Match Sheet</a>
@@ -1871,6 +1873,23 @@ body.bracketFullscreenOpen{
         <p><strong>4. Generate Link.</strong> Creates a scoreboard URL, QR code, Match Sheet link, and Local AHMS handoff.</p>
         <p><strong>5. Keep flow moving.</strong> Mark tables Playing, Open, Assigned, or Offline as the tournament room changes.</p>
       </div>
+    </details>
+
+    <details id="customLocalhostSettings" class="block" style="max-width:900px;margin:14px auto">
+      <summary class="clicky">Custom localhost</summary>
+      <form id="customLocalhostForm" style="margin-top:10px;">
+        <label for="customLocalhostUrl">URL before the MCP tail</label>
+        <p id="customLocalhostHint" class="muted" style="margin:6px 0 10px;">
+          Enter the full page URL, including any port and path. Leave the field blank and save to clear it.
+        </p>
+        <input type="text" id="customLocalhostUrl" inputmode="url" autocapitalize="off" spellcheck="false"
+               aria-describedby="customLocalhostHint customLocalhostStatus"
+               placeholder="http://localhost:8080/scoreboard/index.html" style="width:min(100%,560px);margin:0;">
+        <div class="row-left" style="margin-top:10px;">
+          <button type="submit" class="btnTiny primary">Save URL</button>
+          <span id="customLocalhostStatus" class="muted" role="status"></span>
+        </div>
+      </form>
     </details>
 
     <details class="block" style="max-width:900px;margin:14px auto">
@@ -2241,6 +2260,7 @@ const AYPT_SIGNUPS_ENDPOINT  = "https://script.google.com/macros/s/AKfycbzoQ7YLU
 
 const LOCAL_AHMS_FILE = "file:///home/airhockeyprint/Desktop/AHMS.html";
 const LOCALHOST_AHMS_FILE = "http://localhost:8080/AHMS.html";
+const CUSTOM_LOCALHOST_URL_KEY = "TD_CUSTOM_LOCALHOST_URL";
 
 const BRACKETS_CLOUD_ENABLED = true;
 const BRACKETS_ENDPOINT = "https://script.google.com/macros/s/AKfycbyjcgJgD_OSobFfk3Vk4Tp5Pt9zgYJbsvh_vn9PvVDtni-3KKgwKqrMFk7PAtiXkxke/exec";
@@ -2252,7 +2272,7 @@ const BRACKET_PATHS_KEY = "TD_SHOW_BRACKET_PATH_LINES";
 const PUBLIC_BRACKET_KEY_STORAGE = "AHSS_PUBLIC_BRACKET_PUBLISH_KEY";
 const RESET_BACKUPS_KEY = "TD_RESET_WORKSPACE_BACKUPS_V1";
 const RESET_BACKUP_LIMIT = 8;
-const TD_BUILD = "v4.0.16 - MCP Tail Copy";
+const TD_BUILD = "v4.0.17 - Custom localhost";
 const GOLDEN_128_CROSSOVER_MAP = {
   "2": {
     "source": [
@@ -2694,6 +2714,7 @@ generatedLocalhostAHMSUrl = `${LOCALHOST_AHMS_FILE}?match=${match}${bracketParam
   $('#copyBtn').innerText = 'Copy to Clipboard';
   $('#copyTailBtn').classList.remove('copied');
   $('#copyTailBtn').innerText = 'Copy MCP Tail (?…)';
+  refreshCustomLocalhostButton();
 
   QRCode.toCanvas($('#qrcode'), generatedUrl, {
     width: 220,
@@ -2752,9 +2773,73 @@ function copyLink() {
   });
 }
 
-function copyQueryTail() {
+function getMcpQueryTail() {
   const queryStart = generatedUrl.indexOf('?');
-  const queryTail = queryStart >= 0 ? generatedUrl.slice(queryStart) : '';
+  return queryStart >= 0 ? generatedUrl.slice(queryStart) : '';
+}
+
+function refreshCustomLocalhostButton() {
+  const button = $('#copyCustomLocalhostBtn');
+  button.style.display = getMcpQueryTail() ? 'inline-block' : 'none';
+  button.innerText = 'Copy CX localhost';
+}
+
+function saveCustomLocalhostUrl(event) {
+  event.preventDefault();
+  const input = $('#customLocalhostUrl');
+  const status = $('#customLocalhostStatus');
+  const baseUrl = input.value.trim().replace(/\?$/, '');
+  input.removeAttribute('aria-invalid');
+
+  if (input.value.trim()) {
+    try {
+      if (!/^(https?|file):\/\//i.test(baseUrl) || /[?#]/.test(baseUrl)) {
+        throw new TypeError();
+      }
+      new URL(baseUrl);
+    } catch {
+      input.setAttribute('aria-invalid', 'true');
+      status.textContent = 'Enter a full HTTP, HTTPS, or file URL without a query or fragment.';
+      input.focus();
+      return;
+    }
+    localStorage.setItem(CUSTOM_LOCALHOST_URL_KEY, baseUrl);
+  } else {
+    localStorage.removeItem(CUSTOM_LOCALHOST_URL_KEY);
+  }
+
+  input.value = baseUrl;
+  status.textContent = baseUrl ? 'URL saved in this browser.' : 'Custom URL cleared.';
+}
+
+async function copyCustomLocalhost() {
+  const queryTail = getMcpQueryTail();
+  if (!queryTail) return;
+
+  const baseUrl = localStorage.getItem(CUSTOM_LOCALHOST_URL_KEY);
+  if (!baseUrl) {
+    $('#matchLog').open = true;
+    $('#customLocalhostSettings').open = true;
+    $('#customLocalhostStatus').textContent = 'Save a URL to use Copy CX localhost.';
+    $('#customLocalhostUrl').focus();
+    return;
+  }
+
+  const customUrl = baseUrl + queryTail;
+  try {
+    await navigator.clipboard.writeText(customUrl);
+  } catch {
+    prompt('Copy this custom localhost link:', customUrl);
+    return;
+  }
+
+  const button = $('#copyCustomLocalhostBtn');
+  button.innerText = 'CX Link Copied!';
+  setTimeout(() => { button.innerText = 'Copy CX localhost'; }, 2000);
+}
+
+function copyQueryTail() {
+  const queryTail = getMcpQueryTail();
 
   if (!queryTail) {
     alert('Generate the match link first.');
@@ -3928,6 +4013,7 @@ function resetLinksPageAfterTournament(){
   generatedMatchSheetUrl = "";
   generatedLocalAHMSUrl = "";
   generatedLocalhostAHMSUrl = "";
+  refreshCustomLocalhostButton();
 
   const player1 = document.getElementById("player1");
   const player2 = document.getElementById("player2");
@@ -4227,6 +4313,7 @@ function restoreMatchDetailsFromTable(tableId){
   }
 
   generatedUrl = table.scoreboardUrl || "";
+  refreshCustomLocalhostButton();
   generatedMatchSheetUrl = table.matchSheetUrl || "";
   generatedLocalAHMSUrl = table.localAHMSUrl || "";
   generatedLocalhostAHMSUrl = table.localhostAHMSUrl || (generatedLocalAHMSUrl
@@ -6948,6 +7035,7 @@ function applyWorkspaceUi(ui){
   if(shuffle) shuffle.checked = !!setup.shuffle;
 
   generatedUrl = links.generatedUrl || "";
+  refreshCustomLocalhostButton();
   generatedMatchSheetUrl = links.generatedMatchSheetUrl || "";
   generatedLocalAHMSUrl = links.generatedLocalAHMSUrl || "";
   generatedLocalhostAHMSUrl = links.generatedLocalhostAHMSUrl || "";
@@ -9541,6 +9629,10 @@ document.addEventListener("DOMContentLoaded", async ()=>{
 
   $('#chkSafeMode').addEventListener("change", (e)=> setSafeMode(!!e.target.checked));
   refreshSafeModeUI();
+
+  $('#customLocalhostUrl').value = localStorage.getItem(CUSTOM_LOCALHOST_URL_KEY) || "";
+  $('#customLocalhostForm').addEventListener("submit", saveCustomLocalhostUrl);
+  $('#copyCustomLocalhostBtn').addEventListener("click", copyCustomLocalhost);
 
   const tableNumberInput = document.getElementById("tableNumber");
   if(tableNumberInput){
