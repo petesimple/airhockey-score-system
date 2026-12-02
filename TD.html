@@ -1,6 +1,7 @@
 <!-- =====================
 TD.html - Tournament Director (Integrated)
-Tournament Director v4.0.15 - Referee Conflict Guard
+Tournament Director v4.0.16 - MCP Tail Copy
+- Adds a Links-tab button that copies only the scoreboard query string, starting with ?
 - Never recommends either player in the assigned match as that match's referee
 - Rechecks cached and previous-match referee suggestions as players advance
 - Uses TBD when no eligible referee is available
@@ -106,7 +107,8 @@ Tournament Director v4.0.15 - Referee Conflict Guard
   #result, #qrcode { margin-top: 20px; }
   a { color: #00eaff; }
 
-  #copyBtn {
+  #copyBtn,
+  #copyTailBtn {
     margin-top: 10px;
     padding: 6px 14px;
     font-size: 0.9em;
@@ -114,7 +116,8 @@ Tournament Director v4.0.15 - Referee Conflict Guard
     color: #0f0;
   }
 
-  #copyBtn.copied { background: #0f0; color: #000; }
+  #copyBtn.copied,
+  #copyTailBtn.copied { background: #0f0; color: #000; }
 
   .muted { color:var(--muted); font-size:0.9em }
 
@@ -1751,6 +1754,7 @@ body.bracketFullscreenOpen{
 
     <div id="result"></div>
     <button id="copyBtn" style="display:none;" onclick="copyLink()">Copy to Clipboard</button>
+    <button id="copyTailBtn" style="display:none;" onclick="copyQueryTail()">Copy MCP Tail (?…)</button>
     <canvas id="qrcode"></canvas>
   </div>
 
@@ -2248,7 +2252,7 @@ const BRACKET_PATHS_KEY = "TD_SHOW_BRACKET_PATH_LINES";
 const PUBLIC_BRACKET_KEY_STORAGE = "AHSS_PUBLIC_BRACKET_PUBLISH_KEY";
 const RESET_BACKUPS_KEY = "TD_RESET_WORKSPACE_BACKUPS_V1";
 const RESET_BACKUP_LIMIT = 8;
-const TD_BUILD = "v4.0.15 - Referee Conflict Guard";
+const TD_BUILD = "v4.0.16 - MCP Tail Copy";
 const GOLDEN_128_CROSSOVER_MAP = {
   "2": {
     "source": [
@@ -2669,6 +2673,7 @@ generatedLocalhostAHMSUrl = `${LOCALHOST_AHMS_FILE}?match=${match}${bracketParam
   `;
 
   $('#copyBtn').style.display = 'inline-block';
+  $('#copyTailBtn').style.display = 'inline-block';
 
   const curlBtn = $('#copyCurlBtn');
   if (curlBtn) curlBtn.style.display = 'inline-block';
@@ -2687,6 +2692,8 @@ generatedLocalhostAHMSUrl = `${LOCALHOST_AHMS_FILE}?match=${match}${bracketParam
 
   $('#copyBtn').classList.remove('copied');
   $('#copyBtn').innerText = 'Copy to Clipboard';
+  $('#copyTailBtn').classList.remove('copied');
+  $('#copyTailBtn').innerText = 'Copy MCP Tail (?…)';
 
   QRCode.toCanvas($('#qrcode'), generatedUrl, {
     width: 220,
@@ -2742,6 +2749,32 @@ function copyLink() {
       btn.classList.remove('copied');
       btn.innerText = 'Copy to Clipboard';
     }, 2000);
+  });
+}
+
+function copyQueryTail() {
+  const queryStart = generatedUrl.indexOf('?');
+  const queryTail = queryStart >= 0 ? generatedUrl.slice(queryStart) : '';
+
+  if (!queryTail) {
+    alert('Generate the match link first.');
+    return;
+  }
+
+  const btn = $('#copyTailBtn');
+  navigator.clipboard.writeText(queryTail).then(() => {
+    if (btn) {
+      btn.classList.add('copied');
+      btn.innerText = 'MCP Tail Copied!';
+    }
+    setTimeout(() => {
+      if (btn) {
+        btn.classList.remove('copied');
+        btn.innerText = 'Copy MCP Tail (?…)';
+      }
+    }, 2000);
+  }).catch(() => {
+    prompt('Copy this MCP tail:', queryTail);
   });
 }
 
@@ -3945,6 +3978,13 @@ function resetLinksPageAfterTournament(){
     copyBtn.innerText = "Copy to Clipboard";
   }
 
+  const copyTailBtn = document.getElementById("copyTailBtn");
+  if(copyTailBtn){
+    copyTailBtn.style.display = "none";
+    copyTailBtn.classList.remove("copied");
+    copyTailBtn.innerText = "Copy MCP Tail (?…)";
+  }
+
   const result = document.getElementById("result");
   if(result){
     result.innerHTML = "";
@@ -4231,6 +4271,13 @@ function restoreMatchDetailsFromTable(tableId){
     copyBtn.style.display = "inline-block";
     copyBtn.classList.remove("copied");
     copyBtn.innerText = "Copy to Clipboard";
+  }
+
+  const copyTailBtn = document.getElementById("copyTailBtn");
+  if(copyTailBtn && generatedUrl){
+    copyTailBtn.style.display = "inline-block";
+    copyTailBtn.classList.remove("copied");
+    copyTailBtn.innerText = "Copy MCP Tail (?…)";
   }
 
   const result = document.getElementById("result");
@@ -6766,6 +6813,7 @@ function captureWorkspaceUi(){
       localDisplayDisplay: display("localAHMSDisplay"),
       matchSheetDisplay: display("matchSheetLink"),
       copyDisplay: display("copyBtn"),
+      tailCopyDisplay: display("copyTailBtn"),
       localCopyDisplay: display("copyLocalAHMSDisplayBtn"),
       fileCopyDisplay: display("copyLocalAHMSBtn"),
       localhostCopyDisplay: display("copyLocalhostAHMSBtn")
@@ -6918,6 +6966,7 @@ function applyWorkspaceUi(ui){
   setDisplay("localAHMSDisplay", links.localDisplayDisplay);
   setDisplay("matchSheetLink", links.matchSheetDisplay);
   setDisplay("copyBtn", links.copyDisplay);
+  setDisplay("copyTailBtn", links.tailCopyDisplay || (generatedUrl ? links.copyDisplay || "inline-block" : "none"));
   setDisplay("copyLocalAHMSDisplayBtn", links.localCopyDisplay);
   setDisplay("copyLocalAHMSBtn", links.fileCopyDisplay);
   setDisplay("copyLocalhostAHMSBtn", links.localhostCopyDisplay);
