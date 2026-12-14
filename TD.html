@@ -2546,10 +2546,10 @@ function setTab(id){
   document.querySelectorAll(".tabpane").forEach(p => p.classList.toggle("active", p.id === id));
   localStorage.setItem("TD_ACTIVE_TAB", id);
 
-  if(id === "tabMatch"){
+  if(id === "tabMatch" || id === "tabRoomSetup"){
     requestAnimationFrame(() => {
       renderRoomViews();
-      renderRoomStats();
+      if(id === "tabMatch") renderRoomStats();
     });
   }
 
@@ -3446,7 +3446,6 @@ function tableStatusLabel(status){
 }
 
 const ROOM_STATS_KEY = "TD_ROOM_TIMING_STATS_V1";
-let roomTimerInterval = null;
 
 function nowIso(){
   return new Date().toISOString();
@@ -3471,27 +3470,41 @@ function fmtDuration(ms){
   return `${m}:${String(s).padStart(2,"0")}`;
 }
 
-function getTableLiveTiming(table){
-  const status = table.status || "open";
-  const now = new Date().toISOString();
+function getRoomTimerLabel(table, now = Date.now()){
+  if(table?.status === "assigned"){
+    return `Called ${fmtDuration(msBetween(table.assignedAt, now))}`;
+  }
+  if(table?.status === "playing"){
+    return `Playing ${fmtDuration(msBetween(table.playingAt, now))}`;
+  }
+  return "";
+}
 
-  const calledMs =
-    status === "assigned"
-      ? msBetween(table.assignedAt, now)
-      : status === "playing"
-        ? msBetween(table.assignedAt, table.playingAt || now)
-        : 0;
+const ROOM_TIMER_VIEWS = [
+  ["tabMatch", "roomCanvasLinks"],
+  ["tabRoomSetup", "roomCanvasSetup"],
+  ["tabLope", "lopeRoot"]
+];
 
-  const playingMs =
-    status === "playing"
-      ? msBetween(table.playingAt, now)
-      : 0;
+function updateVisibleRoomTimers(){
+  if(document.hidden) return;
 
-  return {
-    calledMs,
-    playingMs,
-    totalMs: calledMs + playingMs
-  };
+  const activeView = ROOM_TIMER_VIEWS.find(([tabId]) =>
+    document.getElementById(tabId).classList.contains("active")
+  );
+  if(!activeView) return;
+
+  const [, rootId] = activeView;
+  const clocks = document.getElementById(rootId).querySelectorAll("[data-room-timer]");
+  if(!clocks.length) return;
+
+  const tables = new Map(getRoomTables().map(table => [String(table.id), table]));
+  const now = Date.now();
+
+  clocks.forEach(clock => {
+    const label = getRoomTimerLabel(tables.get(clock.dataset.roomTimer), now);
+    if(clock.textContent !== label) clock.textContent = label;
+  });
 }
 
 function getRoomStats(){
@@ -3785,22 +3798,14 @@ function renderRoomTableEl(table, mode){
 
   const players = [table.p1, table.p2].filter(Boolean).join(" vs ");
   const callLabel = table.callNumber ? `Match ${table.callNumber}` : "";
-  const timing = getTableLiveTiming(table);
-
-  let timerLabel = "";
-  if(table.status === "assigned"){
-  timerLabel = `Called ${fmtDuration(timing.calledMs)}`;
-  }
-  if(table.status === "playing"){
-  timerLabel = `Playing ${fmtDuration(timing.playingMs)}`;
-  }
+  const timerLabel = getRoomTimerLabel(table);
 
   el.innerHTML = `
     ${mode === "setup" ? `<button type="button" class="roomRotateBtn" title="Rotate table" data-rotate-table="${esc(table.id)}">↻</button>` : ""}
     <div class="roomTableNum">Table ${esc(table.number || "")}</div>
     <div class="roomTableStatus">${esc(tableStatusLabel(table.status))}</div>
     <div class="roomTablePlayers">${esc(callLabel ? `${callLabel}: ${players || "Ready"}` : (players || "Ready"))}</div>
-    ${timerLabel ? `<div class="roomTableTimer">${esc(timerLabel)}</div>` : ""}
+    ${timerLabel ? `<div class="roomTableTimer" data-room-timer="${esc(table.id)}">${esc(timerLabel)}</div>` : ""}
   `;
 
   if(mode === "setup"){
@@ -9258,29 +9263,13 @@ function renderLopeCounters(buckets){
   if(arenasEl) arenasEl.textContent = `${arenaCount.usable}/${arenaCount.total}`;
 }
 
-function lopeMatchTimer(table){
-  if(!table) return "";
-
-  const timing = getTableLiveTiming(table);
-
-  if(table.status === "playing"){
-    return `Playing ${fmtDuration(timing.playingMs)}`;
-  }
-
-  if(table.status === "assigned"){
-    return `Called ${fmtDuration(timing.calledMs)}`;
-  }
-
-  return "";
-}
-
 function renderLopeMatch(item, mode){
   const m = item.m;
   const lane = item.lane;
   const table = item.table;
   const callLabel = matchCallLabel(m);
   const roundLabel = getLopeMatchRoundLabel(lane, m);
-  const timer = lopeMatchTimer(table);
+  const timer = getRoomTimerLabel(table);
 
   const div = document.createElement("div");
   div.className = "lopeMatch";
@@ -9320,7 +9309,7 @@ function renderLopeMatch(item, mode){
       <div class="lopeCenter">
         <div class="lopeTable">${table ? `Table ${esc(table.number || "")}` : esc(callLabel)}</div>
         <div>VS</div>
-        ${timer ? `<div class="lopeTimer">${esc(timer)}</div>` : ""}
+        ${timer ? `<div class="lopeTimer" data-room-timer="${esc(table.id)}">${esc(timer)}</div>` : ""}
       </div>
 
       <div>
@@ -9821,28 +9810,13 @@ if(btnRoomStatsExport) btnRoomStatsExport.addEventListener("click", exportRoomSt
 const btnRoomStatsClear = document.getElementById("btnRoomStatsClear");
 if(btnRoomStatsClear) btnRoomStatsClear.addEventListener("click", clearRoomStats);
 
-if(roomTimerInterval) clearInterval(roomTimerInterval);
-roomTimerInterval = setInterval(() => {
-  const active = document.activeElement;
-  const isInteracting =
-    active &&
-    (
-      active.tagName === "INPUT" ||
-      active.tagName === "TEXTAREA" ||
-      active.tagName === "SELECT"
-    );
-
-  if(!isInteracting){
-  renderRoomViews();
-
-  const lopeTab = document.getElementById("tabLope");
-  if(lopeTab && lopeTab.classList.contains("active")){
-    renderLope();
-  }
-}
-
-renderRoomStats();
-}, 1000);
+  setInterval(updateVisibleRoomTimers, 1000);
+  document.addEventListener("visibilitychange", updateVisibleRoomTimers);
+  window.addEventListener("storage", (event) => {
+    if((event.key === ROOM_STATS_KEY || event.key === null) && $('#tabMatch').classList.contains("active")){
+      renderRoomStats();
+    }
+  });
 
   BRACKET_STATE = loadBracketState();
   if(BRACKET_STATE){
